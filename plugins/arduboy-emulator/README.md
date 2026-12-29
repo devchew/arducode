@@ -1,99 +1,73 @@
-# arduboy-emulator README
+# Arduboy Emulator
 
-## How to Use
+Run Arduboy and **Arduboy FX** games inside VS Code, reloaded after every build.
+Powered by the [Ardens](https://github.com/tiberiusbrown/Ardens) emulator (bundled version: see `ardens/VERSION`).
 
-- Open the command palette (`Ctrl+Shift+P` / `Cmd+Shift+P`)
-- Run **"Open Arduboy Emulator"** to launch the emulator webview
-- The emulator will automatically load the hex file specified in your `arduboy.ini` configuration
-- If the hex file changes, the emulator will prompt you to reload
+## How to use
 
+- Run **Arduboy: Open Arduboy Emulator** from the command palette (`Ctrl+Shift+P` / `Cmd+Shift+P`).
+  The emulator loads the game set in `arduboy.ini` (or the default path).
+- Or right-click a `.hex` / `.arduboy` file in the explorer: **Open in Arduboy Emulator**.
+- A new build (the `.hex` or the FX data changing) reloads the game. **Arduboy: Reload Game in Arduboy Emulator** does it by hand.
+- Files dropped on the emulator screen load as in Ardens (`.hex`, `.arduboy`, FX `.bin`).
 
-## Configuration
+| Arduboy | Keys |
+| --- | --- |
+| D-Pad | arrow keys |
+| A | `A`, `Z` |
+| B | `S`, `X`, `B` |
 
-The emulator supports custom configuration through an `arduboy.ini` file in the workspace root.
+## Configuration: `arduboy.ini`
 
-### Quick Setup
-
-Use the command palette to run **"Generate Arduboy Emulator Config"** to automatically create or update your configuration file.
-
-### Setting up arduboy.ini
-
-Create an `arduboy.ini` file in your project root with the following format:
+An `arduboy.ini` in the workspace root says what to run. **Arduboy: Generate Arduboy Emulator Config** writes one (or adds the missing keys to yours).
 
 ```ini
-# Arduboy Emulator Configuration
-# Path to the hex file (relative to workspace root)
-hex_path=.pio/build/arduboy/firmware.hex
+# the program: a .hex, or a .arduboy package
+hex_path=build/MyGame.hex
+
+# Arduboy FX: the FX flash data built by fxdata-build.py
+fx_data_path=build/fxdata.bin
+
+# only when the save data is a separate file (fx_data_path then points at fxdata-data.bin)
+# fx_save_path=build/fxdata-save.bin
 ```
 
-### Configuration Options
+| Key | Default when not set |
+| --- | --- |
+| `hex_path` | `.pio/build/arduboy/firmware.hex` |
+| `fx_data_path` | `fxdata.bin` next to the program, then `fxdata/fxdata.bin`, then `fxdata.bin`: the first that exists. None: no FX data. |
+| `fx_save_path` | none |
 
-- `hex_path` - Relative path from workspace root to your compiled hex file
+Paths are relative to the workspace root, or absolute. A `.arduboy` package carries its own FX data and save, so the `fx_*` keys are ignored for it.
 
-### Example Configurations
+More examples:
 
 ```ini
-# For PlatformIO with default Arduboy environment
-hex_path=.pio/build/arduboy/firmware.hex
-
-# For PlatformIO with Leonardo environment  
+# PlatformIO with another environment
 hex_path=.pio/build/leonardo/firmware.hex
 
-# For Arduino IDE builds
+# Arduino IDE / arduino-cli
 hex_path=build/arduino.avr.leonardo/firmware.hex
 
-# For custom build output
-hex_path=dist/my-game.hex
+# a packaged game
+hex_path=dist/my-game.arduboy
 ```
-
-### Automatic Configuration Generation
-
-The extension provides a command to automatically generate or update your configuration:
-
-1. Open the command palette (`Ctrl+Shift+P` / `Cmd+Shift+P`)
-2. Run **"Generate Arduboy Emulator Config"**
-3. The command will:
-   - Create a new `arduboy.ini` file if it doesn't exist
-   - Add the `hex_path` setting to an existing file if it's missing
-   - Open the file for editing so you can customize the path
-
-### Fallback Behavior
-
-If `arduboy.ini` is missing or doesn't contain a `hex_path` setting, the emulator will fallback to the default path: `.pio/build/arduboy/firmware.hex`
-
-### Auto-reload
-
-The emulator will automatically reload when:
-
-- The configured hex file changes
-- The `arduboy.ini` configuration file is modified
-
-## known bugs
-
-- after reopening the vscode, the opened emulator webview will not load at all.
-  - workaround: close the webview and reopen it using the command palette.
-
-## Contributing
-
-Contributions are welcome! Please open an issue or submit a pull request if you find bugs or
 
 ## Development
 
-### Update the Ardens Player
-
-Download the latest web_js.zip from the [Ardens Player releases](https://github.com/tiberiusbrown/Ardens/releases),
-extract it into the `ardens` folder in the extension directory.
-
-### test the production build
-
-Run the following command to build the extension for production:
+From the repository root:
 
 ```bash
-pnpm run package:vsix
+pnpm install
+pnpm build      # type-check and bundle
+pnpm package    # plugins/arduboy-emulator/arduboy-emulator-<version>.vsix
+code --install-extension plugins/arduboy-emulator/arduboy-emulator-*.vsix
 ```
 
-This will create a `.vsix` file in the root directory. You can install this file in VSCode to test the production build.
+`F5` in VS Code starts an Extension Development Host with the extension.
 
-```bash
-code --install-extension arduboy-emulator-0.0.1.vsix
-```
+### Updating Ardens
+
+`pnpm --filter arduboy-emulator update-emulator [tag]` replaces `ardens/` with the
+WebAssembly player (`Ardens_web_wasm.zip`) of a [release](https://github.com/tiberiusbrown/Ardens/releases)
+(default: the latest). The *Update emulator* workflow does this every day and opens a pull request.

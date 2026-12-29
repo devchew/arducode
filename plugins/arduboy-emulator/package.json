@@ -1,9 +1,13 @@
 {
   "name": "arduboy-emulator",
-  "displayName": "arduboy emulator, based on Ardens Emulator",
-  "description": "",
+  "displayName": "Arduboy Emulator",
+  "description": "Run Arduboy and Arduboy FX games inside VS Code, reloaded after every build. Based on the Ardens emulator.",
   "version": "0.0.1",
+  "private": true,
+  "publisher": "devchew",
   "author": "github.com/devchew",
+  "license": "MIT",
+  "icon": "ardens.png",
   "engines": {
     "vscode": "^1.102.0"
   },
@@ -11,36 +15,85 @@
     "Testing",
     "Other"
   ],
-  "repository": "https://github.com/devchew/arducode",
-  "license": "MIT",
-  "icon": "ardens.png",
-  "activationEvents": [],
+  "keywords": [
+    "arduboy",
+    "arduboy fx",
+    "ardens",
+    "emulator",
+    "avr",
+    "arduino",
+    "platformio"
+  ],
   "main": "./dist/extension.js",
+  "activationEvents": [
+    "onWebviewPanel:arduboyEmulator"
+  ],
   "contributes": {
     "commands": [
       {
         "command": "arduboy-emulator.openEmulator",
-        "title": "Open Arduboy Emulator"
+        "title": "Open Arduboy Emulator",
+        "category": "Arduboy"
+      },
+      {
+        "command": "arduboy-emulator.openFile",
+        "title": "Open in Arduboy Emulator",
+        "category": "Arduboy"
+      },
+      {
+        "command": "arduboy-emulator.reload",
+        "title": "Reload Game in Arduboy Emulator",
+        "category": "Arduboy"
       },
       {
         "command": "arduboy-emulator.generateConfig",
-        "title": "Generate Arduboy Emulator Config"
+        "title": "Generate Arduboy Emulator Config (arduboy.ini)",
+        "category": "Arduboy"
       }
-    ]
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "arduboy-emulator.openFile",
+          "when": "resourceExtname =~ /^\\.(hex|arduboy)$/i",
+          "group": "navigation@90"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "arduboy-emulator.openFile",
+          "when": "resourceExtname =~ /^\\.(hex|arduboy)$/i"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "arduboy-emulator.openFile",
+          "when": "resourceExtname =~ /^\\.(hex|arduboy)$/i"
+        }
+      ]
+    }
   },
   "scripts": {
-    "vscode:prepublish": "pnpm run package",
-    "compile": "pnpm run check-types && node esbuild.js",
+    "build": "tsc --noEmit && node esbuild.js --production",
+    "compile": "tsc --noEmit && node esbuild.js",
     "watch": "npm-run-all -p watch:*",
     "watch:esbuild": "node esbuild.js --watch",
     "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
-    "package": "pnpm run check-types && node esbuild.js --production",
-    "compile-tests": "tsc -p . --outDir out",
-    "watch-tests": "tsc -p . -w --outDir out",
-    "pretest": "pnpm run compile-tests && pnpm run compile",
     "check-types": "tsc --noEmit",
+    "compile-tests": "tsc -p . --outDir out",
+    "pretest": "pnpm run compile-tests && pnpm run compile",
     "test": "vscode-test",
-    "package:vsix": "vsce package"
+    "package": "vsce package --no-dependencies --baseContentUrl https://github.com/devchew/arducode/blob/master/plugins/arduboy-emulator --baseImagesUrl https://github.com/devchew/arducode/raw/master/plugins/arduboy-emulator",
+    "update-emulator": "sh scripts/update-emulator.sh"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/devchew/arducode",
+    "directory": "plugins/arduboy-emulator"
+  },
+  "homepage": "https://github.com/devchew/arducode/tree/master/plugins/arduboy-emulator#readme",
+  "bugs": {
+    "url": "https://github.com/devchew/arducode/issues"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
@@ -48,10 +101,8 @@
     "@types/vscode": "^1.102.0",
     "@vscode/test-cli": "^0.0.11",
     "@vscode/test-electron": "^2.5.2",
-    "@vscode/vsce": "^3.6.0",
     "esbuild": "^0.25.3",
     "npm-run-all": "^4.1.5",
     "typescript": "^5.8.3"
-  },
-  "packageManager": "pnpm@10.13.1+sha512.37ebf1a5c7a30d5fabe0c5df44ee8da4c965ca0c5af3dbab28c3a1681b70a256218d05c81c9c0dcf767ef6b8551eb5b960042b9ed4300c59242336377e01cfad"
+  }
 }

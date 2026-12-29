@@ -1,21 +1,41 @@
 import * as vscode from "vscode";
 
+const nonce = () => {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  let result = "";
+  for (let i = 0; i < 32; i++) {
+    result += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return result;
+};
+
 export const getPlayerWebviewHtml = ({
-  panel,
-  ardensUri,
+  webview,
+  playerJsUri,
+  playerWasmUri,
+  version,
 }: {
-  panel: vscode.WebviewPanel;
-  ardensUri: vscode.Uri;
-}) =>
-  `
-<!DOCTYPE html>
+  webview: vscode.Webview;
+  playerJsUri: vscode.Uri;
+  playerWasmUri: vscode.Uri;
+  version: string;
+}) => {
+  const n = nonce();
+  const csp = [
+    "default-src 'none'",
+    `img-src ${webview.cspSource} https: data: blob:`,
+    `style-src ${webview.cspSource} 'unsafe-inline'`,
+    `script-src 'nonce-${n}' 'wasm-unsafe-eval'`,
+    `connect-src ${webview.cspSource}`,
+  ].join("; ");
+
+  return `<!DOCTYPE html>
 <html>
 
 <head>
     <meta charset="utf-8">
-    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${panel.webview.cspSource} https: data:; script-src ${panel.webview.cspSource} 'unsafe-inline'; style-src ${panel.webview.cspSource} 'unsafe-inline'; connect-src https://github.com;">
+    <meta http-equiv="Content-Security-Policy" content="${csp}">
     <title>Ardens Player</title>
 </head>
 
@@ -118,6 +138,17 @@ body {
     line-height: 1.2;
 }
 
+.status {
+    margin-top: 6px;
+    text-align: center;
+    color: var(--vscode-descriptionForeground);
+    font-size: calc(var(--vscode-font-size) * 0.85);
+}
+
+.status:empty {
+    display: none;
+}
+
 .credits {
     margin-top: 12px;
     padding-top: 8px;
@@ -169,7 +200,7 @@ body {
 </style>
 
 <body>
-   <canvas id="canvas" tabindex="0" ondrop="dropHandler(event)" ondragover="event.preventDefault()" oncontextmenu="event.preventDefault()" width="100%" height="100%"></canvas>
+   <canvas id="canvas" tabindex="0"></canvas>
    
    <div id="controls">
        <div class="controls-title">Arduboy Controls</div>
@@ -201,8 +232,9 @@ body {
                </div>
            </div>
        </div>
+       <div class="status" id="status"></div>
        <div class="credits">
-           <div class="credits-text">Powered by Ardens Arduboy Emulator</div>
+           <div class="credits-text">Powered by Ardens Arduboy Emulator ${version}</div>
            <div>
                <a href="https://github.com/tiberiusbrown/Ardens" class="credits-link" target="_blank" rel="noopener noreferrer">
                    github.com/tiberiusbrown/Ardens
@@ -211,52 +243,62 @@ body {
        </div>
    </div>
 
-    <script type='text/javascript'>
+    <script nonce="${n}">
+        const vscode = acquireVsCodeApi();
+        const canvas = document.getElementById('canvas');
+        const status = document.getElementById('status');
+
         var Module = {
-            canvas: (function() { return document.getElementById('canvas'); })()
+            canvas: canvas,
+            locateFile: (path) => path.endsWith('.wasm') ? ${JSON.stringify(playerWasmUri.toString())} : path,
         };
-        
-        Module.canvas.addEventListener("click", (e) => { Module.canvas.focus(); });
-        
+
+        canvas.addEventListener('click', () => canvas.focus());
+        canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+        canvas.addEventListener('dragover', (e) => e.preventDefault());
+
+        function toBytes(data) {
+            if (data instanceof Uint8Array) return data;
+            if (data instanceof ArrayBuffer) return new Uint8Array(data);
+            if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+            return new Uint8Array(data || []);
+        }
+
         function loadFile(param, fname, fdata) {
-            var ptr = Module._malloc(fdata.length);
-            Module.HEAPU8.set(fdata, ptr)
+            const ptr = Module._malloc(Math.max(fdata.length, 1));
+            Module.HEAPU8.set(fdata, ptr);
             Module.ccall('load_file', 'number', ['string', 'string', 'number', 'number'], [param, fname, ptr, fdata.length]);
-            Module._free(ptr)
+            Module._free(ptr);
         }
-        
-        function dropHandler(ev) {
+
+        // Dropping files works as in Ardens: a .hex, a .arduboy, or an FX .bin
+        canvas.addEventListener('drop', (ev) => {
             ev.preventDefault();
-            [...ev.dataTransfer.files].forEach((f, i) => {
-                
-                var fr = new FileReader();
-                fr.onloadend = evt => {
-                    const fdata = new Uint8Array(evt.target.result);
-                    loadFile('file', f.name, fdata)
-                };
-                fr.readAsArrayBuffer(f);
-                
-                console.log(f);
+            [...ev.dataTransfer.files].forEach((f) => {
+                f.arrayBuffer().then((buf) => loadFile('file', f.name, new Uint8Array(buf)));
             });
-        }
-        
+        });
+
         Module['onRuntimeInitialized'] = function() {
-            const vscode = acquireVsCodeApi();
-            vscode.postMessage({ command: 'loadFirmware' });
+            vscode.postMessage({ command: 'ready' });
         };
-        
-        window.addEventListener('message', event => {
+
+        window.addEventListener('message', (event) => {
             const message = event.data;
-            if (message.command === 'firmwareData') {
-                const fdata = new Uint8Array(message.data);
-                loadFile('file', 'firmware.hex', fdata);
+            if (message.command === 'loadFiles') {
+                for (const file of message.files) {
+                    loadFile(file.param, file.name, toBytes(file.data));
+                }
+                status.textContent = message.label || '';
+                canvas.focus();
             }
         });
     </script>
 
-    <script src="${ardensUri}"></script>
+    <script nonce="${n}" src="${playerJsUri}"></script>
 
 </body>
 
 </html>
 `;
+};
