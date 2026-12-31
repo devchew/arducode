@@ -16,7 +16,9 @@ const basename = (uri: vscode.Uri) => uri.path.split("/").pop() ?? "";
 
 const read = async (uri: vscode.Uri, what: string, required: boolean) => {
   try {
-    return await vscode.workspace.fs.readFile(uri);
+    // a plain Uint8Array: readFile gives a Node Buffer, which postMessage
+    // would send as { type: "Buffer", data: [...] } (its toJSON)
+    return new Uint8Array(await vscode.workspace.fs.readFile(uri));
   } catch (error) {
     const path = vscode.workspace.asRelativePath(uri);
     const message = `Arduboy Emulator: could not read the ${what} ${path}`;

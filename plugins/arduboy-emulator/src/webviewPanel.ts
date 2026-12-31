@@ -1,9 +1,12 @@
 import * as vscode from "vscode";
 import { CONFIG_FILE, GameFiles, getGameFiles, getWatchedPaths } from "./config";
 import { readGameFiles } from "./firmwareLoader";
+import { log } from "./log";
 import { getPlayerWebviewHtml } from "./playerWebView";
 
 export const VIEW_TYPE = "arduboyEmulator";
+/** The custom editor that opens .arduboy files. */
+export const EDITOR_VIEW_TYPE = "arduboyEmulator.arduboyFile";
 
 /** Builds write the .hex and the FX .bin one after the other: reload once for both. */
 const RELOAD_DELAY_MS = 300;
@@ -21,13 +24,17 @@ export class EmulatorPanel {
   private reloadTimer: NodeJS.Timeout | undefined;
   private ready = false;
   /** A file opened with "Open in Arduboy Emulator" instead of the one from arduboy.ini. */
-  private override: GameFiles | undefined;
+  private program: vscode.Uri | undefined;
 
   constructor(
     readonly panel: vscode.WebviewPanel,
     private readonly context: vscode.ExtensionContext,
-    private readonly onDispose: () => void
-  ) {}
+    private readonly onDispose: () => void,
+    /** A .arduboy opened in its own editor: always runs this file, arduboy.ini does not apply. */
+    private readonly fixedProgram?: vscode.Uri
+  ) {
+    this.program = fixedProgram;
+  }
 
   async init() {
     const ardens = vscode.Uri.joinPath(this.context.extensionUri, "ardens");
@@ -43,23 +50,34 @@ export class EmulatorPanel {
 
     this.disposables.push(
       webview.onDidReceiveMessage(async (message) => {
-        if (message?.command === "ready") {
-          this.ready = true;
-          await this.load();
+        switch (message?.command) {
+          case "ready":
+            log("emulator started");
+            this.ready = true;
+            await this.load();
+            break;
+          case "log":
+            log(`emulator: ${message.text}`);
+            break;
+          case "loaded":
+            log(`loaded ${message.files.map((f: { name: string; size: number }) => `${f.name} (${f.size} B)`).join(", ")}`);
+            break;
         }
       }),
       this.panel.onDidDispose(() => this.dispose())
     );
 
-    const configWatcher = vscode.workspace.createFileSystemWatcher(`**/${CONFIG_FILE}`);
-    const onConfig = async () => {
-      await this.watchGameFiles();
-      this.scheduleReload();
-    };
-    configWatcher.onDidChange(onConfig);
-    configWatcher.onDidCreate(onConfig);
-    configWatcher.onDidDelete(onConfig);
-    this.disposables.push(configWatcher);
+    if (!this.fixedProgram) {
+      const configWatcher = vscode.workspace.createFileSystemWatcher(`**/${CONFIG_FILE}`);
+      const onConfig = async () => {
+        await this.watchGameFiles();
+        this.scheduleReload();
+      };
+      configWatcher.onDidChange(onConfig);
+      configWatcher.onDidCreate(onConfig);
+      configWatcher.onDidDelete(onConfig);
+      this.disposables.push(configWatcher);
+    }
 
     await this.watchGameFiles();
 
@@ -71,29 +89,22 @@ export class EmulatorPanel {
     });
   }
 
-  /** Run a given program (a .hex or .arduboy), with the FX data from arduboy.ini for a .hex. */
+  /** Run a given program (a .hex or .arduboy): for a .hex, with the fxdata.bin next to it, or the FX data from arduboy.ini. */
   async openProgram(program: vscode.Uri) {
-    const fromConfig = await getGameFiles();
-    this.override = program.path.toLowerCase().endsWith(".arduboy")
-      ? { program }
-      : { program, fxData: fromConfig?.fxData, fxSave: fromConfig?.fxSave };
+    this.program = program;
     await this.watchGameFiles();
     await this.load();
   }
 
   private async files(): Promise<GameFiles | null> {
-    return this.override ?? (await getGameFiles());
+    return getGameFiles(this.program);
   }
 
   private async watchGameFiles() {
     this.watchers.forEach((w) => w.dispose());
     this.watchers = [];
 
-    const paths = this.override
-      ? [this.override.program, this.override.fxData, this.override.fxSave].filter(
-          (p): p is vscode.Uri => !!p
-        )
-      : await getWatchedPaths();
+    const paths = await getWatchedPaths(this.program);
 
     for (const path of paths) {
       const dir = vscode.Uri.joinPath(path, "..");
@@ -128,8 +139,10 @@ export class EmulatorPanel {
       vscode.window.showErrorMessage("Arduboy Emulator: no workspace folder found");
       return false;
     }
+    log(`loading ${files.program.fsPath}`);
     const data = await readGameFiles(files);
     if (!data) {
+      log(`could not read ${files.program.fsPath}`);
       return false;
     }
     const fx = data.some((f) => f.name === "fxdata.bin" && f.data.length > 0);

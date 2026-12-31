@@ -7,7 +7,10 @@ Powered by the [Ardens](https://github.com/tiberiusbrown/Ardens) emulator (bundl
 
 - Run **Arduboy: Open Arduboy Emulator** from the command palette (`Ctrl+Shift+P` / `Cmd+Shift+P`).
   The emulator loads the game set in `arduboy.ini` (or the default path).
-- Or right-click a `.hex` / `.arduboy` file in the explorer: **Open in Arduboy Emulator**.
+- A `.arduboy` file opens in the emulator: double-click it and the game runs in its tab
+  (and reloads when the file changes). `arduboy.ini` does not apply to it.
+- Or right-click a `.hex` / `.arduboy` file in the explorer: **Open in Arduboy Emulator**
+  (in the emulator panel). A `.hex` gets the `fxdata.bin` next to it, or else the FX data `arduboy.ini` gives.
 - A new build (the `.hex` or the FX data changing) reloads the game. **Arduboy: Reload Game in Arduboy Emulator** does it by hand.
 - Files dropped on the emulator screen load as in Ardens (`.hex`, `.arduboy`, FX `.bin`).
 

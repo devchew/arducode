@@ -1,7 +1,8 @@
 import * as vscode from "vscode";
 
 import { generateDefaultConfig } from "./config";
-import { EmulatorPanel, VIEW_TYPE, webviewOptions } from "./webviewPanel";
+import { log, logHistory, showLog } from "./log";
+import { EDITOR_VIEW_TYPE, EmulatorPanel, VIEW_TYPE, webviewOptions } from "./webviewPanel";
 
 let current: EmulatorPanel | undefined;
 
@@ -34,6 +35,7 @@ const open = async (context: vscode.ExtensionContext) => {
 };
 
 export function activate(context: vscode.ExtensionContext) {
+  log(`activated (${context.extension.packageJSON.version})`);
   context.subscriptions.push(
     vscode.commands.registerCommand("arduboy-emulator.openEmulator", async () => {
       await open(context);
@@ -56,9 +58,27 @@ export function activate(context: vscode.ExtensionContext) {
       await current?.load();
     }),
 
+    vscode.commands.registerCommand("arduboy-emulator.showLog", () => showLog()),
+
     vscode.commands.registerCommand("arduboy-emulator.generateConfig", async () => {
       await generateDefaultConfig();
     }),
+
+    // .arduboy files open in the emulator, as a game of their own: one emulator per file
+    vscode.window.registerCustomEditorProvider(
+      EDITOR_VIEW_TYPE,
+      {
+        openCustomDocument: (uri) => ({ uri, dispose: () => {} }),
+        resolveCustomEditor: async (document, panel) => {
+          log(`opening ${document.uri.fsPath} in its editor`);
+          await new EmulatorPanel(panel, context, () => {}, document.uri).init();
+        },
+      } satisfies vscode.CustomReadonlyEditorProvider,
+      {
+        webviewOptions: { retainContextWhenHidden: true },
+        supportsMultipleEditorsPerDocument: true,
+      }
+    ),
 
     vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, {
       async deserializeWebviewPanel(panel: vscode.WebviewPanel) {
@@ -71,6 +91,9 @@ export function activate(context: vscode.ExtensionContext) {
       },
     })
   );
+
+  // for the integration tests
+  return { logHistory };
 }
 
 export function deactivate() {}

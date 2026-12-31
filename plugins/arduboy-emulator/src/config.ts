@@ -96,63 +96,90 @@ export const readArduboyConfig = async (): Promise<ArduboyConfig> => {
   }
 };
 
+type GamePlan = {
+  program: vscode.Uri;
+  /** FX data candidates, the first that exists is loaded (one only when it comes from fx_data_path). */
+  fxData: vscode.Uri[];
+  /** fx_data_path set for this program: load it, and report it when it is missing. */
+  fxDataConfigured?: boolean;
+  /** fx_save_path: goes with the configured FX data only. */
+  fxSave?: vscode.Uri;
+};
+
+const isArduboyPackage = (uri: vscode.Uri) => uri.path.toLowerCase().endsWith(".arduboy");
+
 /**
- * The files to run: the program from `hex_path` (default
+ * What to run. Without `program`: the program from `hex_path` (default
  * .pio/build/arduboy/firmware.hex), FX data from `fx_data_path` (default
  * fxdata.bin next to the program, fxdata/fxdata.bin or fxdata.bin, the first
- * that exists), FX save from
- * `fx_save_path`. A `.arduboy` package is loaded on its own.
+ * that exists), FX save from `fx_save_path`.
+ *
+ * With `program` (a file opened directly): that file, with fxdata.bin next
+ * to it first, then the FX data arduboy.ini would give. Works without a
+ * workspace folder too. A `.arduboy` package is always loaded on its own.
  */
-export const getGameFiles = async (): Promise<GameFiles | null> => {
+const planGame = async (program?: vscode.Uri): Promise<GamePlan | null> => {
   const root = workspaceRoot();
-  if (!root) {
+  if (!root && !program) {
     return null;
   }
-  const config = await readArduboyConfig();
-  const program = resolvePath(root, config.hexPath ?? DEFAULT_HEX_PATH);
-  if (program.path.toLowerCase().endsWith(".arduboy")) {
-    return { program };
+  const config = root ? await readArduboyConfig() : {};
+  const fromConfig = root ? resolvePath(root, config.hexPath ?? DEFAULT_HEX_PATH) : undefined;
+  const target = program ?? fromConfig!;
+  if (isArduboyPackage(target)) {
+    return { program: target, fxData: [] };
   }
 
+  const configFx = root && config.fxDataPath ? resolvePath(root, config.fxDataPath) : undefined;
+  const configSave = root && config.fxSavePath ? resolvePath(root, config.fxSavePath) : undefined;
+  const isConfigProgram = !!fromConfig && fromConfig.toString() === target.toString();
+
+  if (isConfigProgram) {
+    return configFx
+      ? { program: target, fxData: [configFx], fxDataConfigured: true, fxSave: configSave }
+      : { program: target, fxData: defaultFxDataCandidates(root!, target) };
+  }
+
+  // a file opened directly: its own fxdata.bin wins over what arduboy.ini says
+  const nextToIt = vscode.Uri.joinPath(target, "..", "fxdata.bin");
+  const rest = configFx ? [configFx] : root ? defaultFxDataCandidates(root, target) : [];
+  const seen = new Set<string>();
+  const fxData = [nextToIt, ...rest].filter(
+    (uri) => !seen.has(uri.toString()) && !!seen.add(uri.toString())
+  );
+  return { program: target, fxData, fxSave: configFx ? configSave : undefined };
+};
+
+export const getGameFiles = async (program?: vscode.Uri): Promise<GameFiles | null> => {
+  const plan = await planGame(program);
+  if (!plan) {
+    return null;
+  }
+  if (plan.fxDataConfigured) {
+    return { program: plan.program, fxData: plan.fxData[0], fxSave: plan.fxSave };
+  }
   let fxData: vscode.Uri | undefined;
-  if (config.fxDataPath) {
-    fxData = resolvePath(root, config.fxDataPath);
-  } else {
-    for (const uri of defaultFxDataCandidates(root, program)) {
-      if (await exists(uri)) {
-        fxData = uri;
-        break;
-      }
+  for (const uri of plan.fxData) {
+    if (await exists(uri)) {
+      fxData = uri;
+      break;
     }
   }
-  const fxSave = config.fxSavePath
-    ? resolvePath(root, config.fxSavePath)
-    : undefined;
-
-  return { program, fxData, fxSave };
+  // fx_save_path only goes with the fx_data_path it was written for
+  const fxSave =
+    fxData && plan.fxSave && fxData.toString() === plan.fxData[plan.fxData.length - 1].toString()
+      ? plan.fxSave
+      : undefined;
+  return { program: plan.program, fxData, fxSave };
 };
 
 /** Every path whose change should reload the game (configured or default ones, existing or not). */
-export const getWatchedPaths = async (): Promise<vscode.Uri[]> => {
-  const root = workspaceRoot();
-  if (!root) {
+export const getWatchedPaths = async (program?: vscode.Uri): Promise<vscode.Uri[]> => {
+  const plan = await planGame(program);
+  if (!plan) {
     return [];
   }
-  const config = await readArduboyConfig();
-  const program = resolvePath(root, config.hexPath ?? DEFAULT_HEX_PATH);
-  const paths = [program];
-  if (program.path.toLowerCase().endsWith(".arduboy")) {
-    return paths;
-  }
-  if (config.fxDataPath) {
-    paths.push(resolvePath(root, config.fxDataPath));
-  } else {
-    paths.push(...defaultFxDataCandidates(root, program));
-  }
-  if (config.fxSavePath) {
-    paths.push(resolvePath(root, config.fxSavePath));
-  }
-  return paths;
+  return [plan.program, ...plan.fxData, ...(plan.fxSave ? [plan.fxSave] : [])];
 };
 
 export const detectHexPath = async (): Promise<string> => {

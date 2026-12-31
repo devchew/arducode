@@ -248,8 +248,14 @@ body {
         const canvas = document.getElementById('canvas');
         const status = document.getElementById('status');
 
+        const report = (text) => vscode.postMessage({ command: 'log', text: String(text) });
+        window.addEventListener('error', (e) => report('error: ' + (e.message || e)));
+        window.addEventListener('unhandledrejection', (e) => report('error: ' + (e.reason && e.reason.message || e.reason)));
+
         var Module = {
             canvas: canvas,
+            print: report,
+            printErr: report,
             locateFile: (path) => path.endsWith('.wasm') ? ${JSON.stringify(playerWasmUri.toString())} : path,
         };
 
@@ -261,6 +267,8 @@ body {
             if (data instanceof Uint8Array) return data;
             if (data instanceof ArrayBuffer) return new Uint8Array(data);
             if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+            // a Node Buffer that went through JSON: { type: 'Buffer', data: [...] }
+            if (data && data.type === 'Buffer' && Array.isArray(data.data)) return new Uint8Array(data.data);
             return new Uint8Array(data || []);
         }
 
@@ -286,9 +294,13 @@ body {
         window.addEventListener('message', (event) => {
             const message = event.data;
             if (message.command === 'loadFiles') {
+                const loaded = [];
                 for (const file of message.files) {
-                    loadFile(file.param, file.name, toBytes(file.data));
+                    const bytes = toBytes(file.data);
+                    loadFile(file.param, file.name, bytes);
+                    loaded.push({ name: file.name, size: bytes.length });
                 }
+                vscode.postMessage({ command: 'loaded', files: loaded });
                 status.textContent = message.label || '';
                 canvas.focus();
             }
