@@ -2,7 +2,7 @@
   "name": "arduboy-emulator",
   "displayName": "Arduboy Emulator",
   "description": "Run Arduboy and Arduboy FX games inside VS Code, reloaded after every build. Based on the Ardens emulator.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "publisher": "devchew",
   "author": "github.com/devchew",
